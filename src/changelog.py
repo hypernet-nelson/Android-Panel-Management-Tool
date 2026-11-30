@@ -3,6 +3,9 @@
 新版本加在最上面；APP_VER（panel_app.py）要和第一筆一致。"""
 
 CHANGES = [
+    ("14.4", "2026-11-30", [
+        "內建預設更新來源（本專案的 GitHub），不用設定就會自動檢查新版；要用公司共用資料夾時再填",
+    ]),
     ("14.3", "2026-11-30", [
         "程式更名為 Android Panel Management（exe：AndroidPanelManagement.exe）",
         "新增「關於」頁與版本紀錄",

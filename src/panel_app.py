@@ -38,7 +38,7 @@ from panel_web import WebServer
 from ui_theme import THEMES, qss
 
 APP_NAME = "Android Panel Management"
-APP_VER = "14.3"
+APP_VER = "14.4"
 
 # ── 跨執行緒 ────────────────────────────────────────────────
 
@@ -2764,8 +2764,7 @@ class MainWindow(QMainWindow):
     def _render_about(self):
         if hasattr(self, "about_log"):
             self.about_log.setHtml(changelog.html(self.t))
-            src = self.cfg.get("update_dir", "")
-            self.about_upd.setText(f"更新來源：{src}" if src else "尚未設定更新來源（設定 → 工具更新）")
+            self.about_upd.setText(f"更新來源：{self.update_source()}")
 
     # ════════════════ 分頁：說明與教學 ════════════════
     def _tab_guide(self):
@@ -2818,7 +2817,7 @@ class MainWindow(QMainWindow):
         g = QGroupBox("工具更新")
         gl = QVBoxLayout(g)
         self.upd_dir = QLineEdit(self.cfg.get("update_dir", ""))
-        self.upd_dir.setPlaceholderText(r"共用資料夾 \\NAS\tools\PanelTool，或 GitHub 網址 https://github.com/帳號/儲存庫")
+        self.upd_dir.setPlaceholderText("留空＝使用預設的 GitHub；要改用公司共用資料夾時才填")
         gl.addLayout(row(QLabel("更新來源"), self.upd_dir,
                          btn("瀏覽…", self._pick_update_dir), btn("儲存並檢查", self._save_update_dir, "primary"),
                          stretch=False))
@@ -2944,10 +2943,11 @@ class MainWindow(QMainWindow):
         self.save()
         self._check_update(quiet=False)
 
+    def update_source(self):
+        return self.cfg.get("update_dir") or updater.DEFAULT_SOURCE
+
     def _check_update(self, quiet=True):
-        src = self.cfg.get("update_dir", "")
-        if not src:
-            return
+        src = self.update_source()
 
         def done(res):
             newer, info = res
@@ -2982,7 +2982,7 @@ class MainWindow(QMainWindow):
             return
         self.upd_btn.setEnabled(False)
         self._log("下載並解壓新版中…", "head")
-        src = self.cfg["update_dir"]
+        src = self.update_source()
 
         def done(res):
             ok, data = res

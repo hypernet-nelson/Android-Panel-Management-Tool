@@ -4,7 +4,7 @@
 
 ## 下載
 
-到 [Releases](https://github.com/hypernet-nelson/android-panel-management/releases) 下載最新的 `AndroidPanelManagement.zip`，解壓後執行 `AndroidPanelManagement.exe`。之後在「設定 → 工具更新」填入本儲存庫網址，工具開啟時就會自動檢查新版。
+到 [Releases](https://github.com/hypernet-nelson/android-panel-management/releases) 下載最新的 `AndroidPanelManagement.zip`，解壓後執行 `AndroidPanelManagement.exe`。工具開啟時會自動到本儲存庫檢查新版，不用設定；要改用公司共用資料夾時，再到「設定 → 工具更新」填入。
 
 ## 執行
 

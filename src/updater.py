@@ -19,6 +19,8 @@ import zipfile
 from pathlib import Path
 
 KEEP_FILES = ("config.json", "time_sync_log.txt")
+# 預設更新來源：設定頁「更新來源」留空時使用
+DEFAULT_SOURCE = "https://github.com/hypernet-nelson/android-panel-management"
 
 
 def ver_tuple(v):
