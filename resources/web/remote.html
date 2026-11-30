@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>遠端操作</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{
+  --bg:#0f1620; --panel:#17202b; --line:#2a3746; --text:#e2e8f0; --sub:#93a1b3;
+  --accent:#38bdf8; --on-accent:#04121c; --ok:#4ade80; --bad:#f87171; --warn:#fbbf24; --idle:#7c8a9c;
+  --btn:#1c2733; --btnh:#243140; --rail:#0a1018;
+}
+:root[data-theme="light"]{
+  --bg:#eef1f4; --panel:#ffffff; --line:#d9dfe6; --text:#17212e; --sub:#5b6878;
+  --accent:#0369a1; --on-accent:#ffffff; --ok:#15803d; --bad:#b91c1c; --warn:#b45309; --idle:#64748b;
+  --btn:#f7f9fb; --btnh:#eef2f6; --rail:#1e2a3a;
+}
+*{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:"Microsoft JhengHei UI","Microsoft JhengHei","Segoe UI",sans-serif;font-size:14px}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;
+  background:var(--panel);border-bottom:1px solid var(--line)}
+.title{font-weight:700;margin-right:6px}
+.sub{color:var(--sub);font-size:12px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--warn);display:inline-block;margin-right:6px}
+.dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)}
+.grp{display:flex;gap:4px;padding-left:8px;border-left:1px solid var(--line)}
+button,select,input{font:inherit;color:var(--text);background:var(--btn);border:1px solid var(--line);
+  border-radius:7px;padding:5px 10px;cursor:pointer}
+button{transition:background .15s} button:hover{background:var(--btnh)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+input{cursor:text;width:160px}
+.spacer{flex:1}
+main{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;position:relative}
+#screen,#shot{max-width:100%;max-height:100%;object-fit:contain;touch-action:none;cursor:crosshair;
+  background:#000;border-radius:4px;box-shadow:0 4px 24px rgba(0,0,0,.35);outline:none}
+#shot{display:none}
+#screen.idle{visibility:hidden}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  flex-direction:column;gap:10px;color:var(--sub);pointer-events:none;text-align:center;padding:20px}
+#msg.err{color:var(--bad)}
+footer{padding:4px 12px;color:var(--sub);font-size:12px;background:var(--panel);border-top:1px solid var(--line);
+  display:flex;gap:16px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <span class="title" id="name">連線中…</span>
+  <span class="sub num" id="serialLbl"></span>
+  <div class="grp">
+    <button data-key="back" title="返回（滑鼠右鍵）">返回</button>
+    <button data-key="3" title="首頁（滑鼠中鍵）">首頁</button>
+    <button data-key="187" title="最近使用的 App">多工</button>
+  </div>
+  <div class="grp">
+    <button data-key="25" title="音量減" aria-label="音量減">音量 −</button>
+    <button data-key="24" title="音量加" aria-label="音量加">音量 +</button>
+    <button data-key="26" title="電源鍵" aria-label="電源鍵">電源</button>
+  </div>
+  <div class="grp">
+    <button data-ctl="5" title="下拉通知欄">通知欄</button>
+    <button data-ctl="7" title="收起">收起</button>
+    <button data-ctl="11" title="旋轉畫面">旋轉</button>
+    <button id="btnPower" title="關閉面板實體螢幕，但仍可在這裡操作">面板螢幕：開</button>
+  </div>
+  <div class="grp">
+    <input id="txt" placeholder="輸入文字後按 Enter 傳送">
+  </div>
+  <span class="spacer"></span>
+  <select id="quality" title="畫質">
+    <option value="800,2,20">流暢（800p）</option>
+    <option value="1280,4,30" selected>標準（1280p）</option>
+    <option value="1920,8,30">高畫質（1920p）</option>
+  </select>
+  <select id="mode" title="模式">
+    <option value="stream">即時串流</option>
+    <option value="shot">截圖模式（相容）</option>
+  </select>
+  <button id="btnShot" title="把目前畫面存成圖片">截圖</button>
+  <button id="btnFull">全螢幕</button>
+  <button id="btnReconnect" class="primary">重新連線</button>
+</header>
+<main id="main">
+  <canvas id="screen" class="idle" tabindex="0"></canvas>
+  <img id="shot" alt="" draggable="false">
+  <div id="msg">連線中…</div>
+</main>
+<footer>
+  <span id="stRes">—</span><span id="stFps">—</span><span id="stMode">—</span>
+  <span>左鍵：點擊／拖曳　右鍵：返回　中鍵：首頁　滾輪：捲動　鍵盤可直接輸入英數</span>
+</footer>
+<script>
+(() => {
+"use strict";
+const qs = new URLSearchParams(location.search);
+const serial = qs.get("serial") || "";
+if (qs.get("theme") === "light") document.documentElement.dataset.theme = "light";
+const $ = id => document.getElementById(id);
+const canvas = $("screen"), ctx = canvas.getContext("2d"), shot = $("shot"), msg = $("msg");
+$("serialLbl").textContent = serial;
+document.title = "遠端操作 " + serial;
+
+let ws = null, decoder = null, codecStr = "", configPkt = null, needKey = true;
+let vw = 0, vh = 0, frames = 0, mode = "stream", shotTimer = null, panelPower = true;
+let clipSeq = 1n;
+
+function status(text, kind) {
+  msg.textContent = text || "";
+  msg.className = kind === "err" ? "err" : "";
+  msg.style.display = text ? "flex" : "none";
+  $("dot").className = "dot" + (kind === "ok" ? " ok" : kind === "err" ? " bad" : "");
+}
+
+// ── H.264 ─────────────────────────────────────────────
+function parseCodec(buf) {
+  for (let i = 0; i + 4 < buf.length; i++) {
+    if (buf[i] === 0 && buf[i + 1] === 0 && buf[i + 2] === 1 && (buf[i + 3] & 0x1f) === 7) {
+      const h = n => n.toString(16).padStart(2, "0");
+      return "avc1." + h(buf[i + 4]) + h(buf[i + 5]) + h(buf[i + 6]);
+    }
+  }
+  return "avc1.42e01f";
+}
+
+function setupDecoder(codec) {
+  if (decoder) { try { decoder.close(); } catch (e) {} }
+  codecStr = codec;
+  decoder = new VideoDecoder({
+    output: frame => {
+      const w = frame.displayWidth, h = frame.displayHeight;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      vw = w; vh = h;
+      canvas.classList.remove("idle");
+      ctx.drawImage(frame, 0, 0);
+      frame.close();
+      frames++;
+      if (msg.style.display !== "none") status("", "ok");
+    },
+    error: e => {
+      console.warn("decoder", e);
+      needKey = true;
+      setupDecoder(codecStr);
+      sendCtl(new Uint8Array([17]));          // 要求重新送關鍵畫面
+    }
+  });
+  decoder.configure({ codec, optimizeForLatency: true });
+  needKey = true;
+}
+
+function onPacket(buf) {
+  const dv = new DataView(buf);
+  const hi = dv.getUint32(0), lo = dv.getUint32(4);
+  const isConfig = (hi & 0x80000000) !== 0;
+  const isKey = (hi & 0x40000000) !== 0;
+  const data = new Uint8Array(buf, 12);
+  if (isConfig) {
+    configPkt = data.slice();
+    const c = parseCodec(configPkt);
+    if (!decoder || c !== codecStr || decoder.state === "closed") setupDecoder(c);
+    needKey = true;
+    return;
+  }
+  if (!decoder || decoder.state !== "configured") return;
+  if (needKey && !isKey) return;
+  let payload = data;
+  if (isKey && configPkt) {
+    payload = new Uint8Array(configPkt.length + data.length);
+    payload.set(configPkt, 0); payload.set(data, configPkt.length);
+  }
+  const pts = (hi & 0x3fffffff) * 4294967296 + lo;
+  try {
+    decoder.decode(new EncodedVideoChunk({ type: isKey ? "key" : "delta", timestamp: pts, data: payload }));
+    needKey = false;
+  } catch (e) { needKey = true; }
+}
+
+// ── 連線 ──────────────────────────────────────────────
+function connect() {
+  disconnect();
+  if (mode === "shot") return startShotMode();
+  if (!("VideoDecoder" in window)) {
+    status("此瀏覽器不支援即時串流（需 Chrome / Edge），已改用截圖模式", "err");
+    $("mode").value = "shot"; mode = "shot";
+    return setTimeout(startShotMode, 1200);
+  }
+  canvas.style.display = ""; shot.style.display = "none"; canvas.classList.add("idle");
+  const [size, br, fps] = $("quality").value.split(",");
+  status("連線中…");
+  ws = new WebSocket(`ws://${location.host}/ws/scrcpy?serial=${encodeURIComponent(serial)}&max_size=${size}&bitrate=${br}&fps=${fps}`);
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = ev => {
+    if (typeof ev.data === "string") {
+      const m = JSON.parse(ev.data);
+      if (m.type === "meta") {
+        $("name").textContent = m.name || serial;
+        vw = m.width; vh = m.height;
+        status("等待畫面…");
+      } else if (m.type === "status") status(m.text);
+      else if (m.type === "error") status("錯誤：" + m.text, "err");
+      return;
+    }
+    onPacket(ev.data);
+  };
+  ws.onclose = () => { if (ws && msg.className !== "err") status("連線已中斷，按「重新連線」", "err"); };
+  $("stMode").textContent = "模式：即時串流（scrcpy）";
+  canvas.focus();
+}
+
+function disconnect() {
+  if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close(); } catch (e) {} }
+  if (decoder) { try { decoder.close(); } catch (e) {} decoder = null; codecStr = ""; }
+  if (shotTimer) { clearTimeout(shotTimer); shotTimer = null; }
+  configPkt = null;
+}
+
+function sendCtl(bytes) {
+  if (mode === "stream" && ws && ws.readyState === 1) ws.send(bytes);
+}
+
+// ── 截圖模式（備援）──────────────────────────────────
+let natW = 0, natH = 0;
+function startShotMode() {
+  canvas.style.display = "none"; shot.style.display = "block";
+  $("stMode").textContent = "模式：截圖（約每秒 1 張，點擊用 input 指令）";
+  $("name").textContent = serial;
+  status("讀取畫面…");
+  const loop = async () => {
+    try {
+      const r = await fetch(`/api/shot?serial=${encodeURIComponent(serial)}&t=${Date.now()}`);
+      if (!r.ok) throw new Error("offline");
+      const url = URL.createObjectURL(await r.blob());
+      await new Promise(res => { shot.onload = res; shot.src = url; });
+      natW = shot.naturalWidth; natH = shot.naturalHeight;
+      vw = natW; vh = natH; frames++;
+      status("", "ok");
+    } catch (e) { status("設備離線或無法截圖", "err"); }
+    if (mode === "shot") shotTimer = setTimeout(loop, 600);
+  };
+  loop();
+}
+async function postInput(ev) {
+  await fetch(`/api/input?serial=${encodeURIComponent(serial)}`, { method: "POST", body: JSON.stringify(ev) });
+}
+
+// ── 控制訊息（scrcpy 協定）────────────────────────────
+function posBytes(dv, off, x, y) {
+  dv.setInt32(off, x); dv.setInt32(off + 4, y);
+  dv.setUint16(off + 8, vw); dv.setUint16(off + 10, vh);
+}
+function touch(action, x, y) {
+  const b = new ArrayBuffer(32), dv = new DataView(b);
+  dv.setUint8(0, 2); dv.setUint8(1, action);
+  dv.setBigInt64(2, -2n);                    // 一般手指
+  posBytes(dv, 10, x, y);
+  dv.setUint16(22, action === 1 ? 0 : 0xffff);
+  dv.setInt32(24, 0); dv.setInt32(28, 0);
+  sendCtl(b);
+}
+function scroll(x, y, h, v) {
+  const fx = n => Math.max(-32768, Math.min(32767, Math.round(n / 16 * 32768)));
+  const b = new ArrayBuffer(21), dv = new DataView(b);
+  dv.setUint8(0, 3); posBytes(dv, 1, x, y);
+  dv.setInt16(13, fx(h)); dv.setInt16(15, fx(v)); dv.setInt32(17, 0);
+  sendCtl(b);
+}
+function keycode(code, action) {
+  const b = new ArrayBuffer(14), dv = new DataView(b);
+  dv.setUint8(0, 0); dv.setUint8(1, action); dv.setInt32(2, code); dv.setInt32(6, 0); dv.setInt32(10, 0);
+  sendCtl(b);
+}
+function pressKey(code) {
+  if (mode === "shot") return postInput({ type: "key", code });
+  keycode(code, 0); keycode(code, 1);
+}
+function backOrScreenOn() {
+  if (mode === "shot") return postInput({ type: "key", code: 4 });
+  sendCtl(new Uint8Array([4, 0])); sendCtl(new Uint8Array([4, 1]));
+}
+function injectText(text) {
+  if (!text) return;
+  if (mode === "shot") return postInput({ type: "text", text });
+  const t = new TextEncoder().encode(text);
+  if (/^[\x20-\x7e]*$/.test(text) && t.length <= 300) {
+    const b = new Uint8Array(5 + t.length), dv = new DataView(b.buffer);
+    b[0] = 1; dv.setUint32(1, t.length); b.set(t, 5);
+    sendCtl(b);
+  } else {
+    // 中文等非英數：透過剪貼簿貼上
+    const b = new Uint8Array(14 + t.length), dv = new DataView(b.buffer);
+    b[0] = 9; dv.setBigUint64(1, clipSeq++); b[9] = 1; dv.setUint32(10, t.length); b.set(t, 14);
+    sendCtl(b);
+  }
+}
+
+// ── 滑鼠 ──────────────────────────────────────────────
+function mapXY(e, el) {
+  const r = el.getBoundingClientRect();
+  // object-fit: contain → 算出實際畫面區域
+  const scale = Math.min(r.width / vw, r.height / vh);
+  const dw = vw * scale, dh = vh * scale;
+  const ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
+  const x = Math.round((e.clientX - ox) / scale), y = Math.round((e.clientY - oy) / scale);
+  return [Math.max(0, Math.min(vw - 1, x)), Math.max(0, Math.min(vh - 1, y))];
+}
+
+let dragging = false, downXY = null, downT = 0;
+function bindPointer(el) {
+  el.addEventListener("contextmenu", e => e.preventDefault());
+  el.addEventListener("pointerdown", e => {
+    if (!vw) return;
+    el.focus();
+    if (e.button === 2) { backOrScreenOn(); return; }
+    if (e.button === 1) { e.preventDefault(); pressKey(3); return; }
+    if (e.button !== 0) return;
+    el.setPointerCapture(e.pointerId);
+    dragging = true; downXY = mapXY(e, el); downT = Date.now();
+    if (mode === "stream") touch(0, ...downXY);
+  });
+  el.addEventListener("pointermove", e => {
+    if (!dragging || mode !== "stream") return;
+    touch(2, ...mapXY(e, el));
+  });
+  const up = e => {
+    if (!dragging) return;
+    dragging = false;
+    const xy = mapXY(e, el);
+    if (mode === "stream") touch(1, ...xy);
+    else {
+      const dx = xy[0] - downXY[0], dy = xy[1] - downXY[1];
+      if (Math.abs(dx) + Math.abs(dy) < 12) postInput({ type: "tap", x: xy[0], y: xy[1] });
+      else postInput({ type: "swipe", x1: downXY[0], y1: downXY[1], x2: xy[0], y2: xy[1], ms: Math.max(100, Date.now() - downT) });
+    }
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+  el.addEventListener("wheel", e => {
+    if (!vw) return;
+    e.preventDefault();
+    const [x, y] = mapXY(e, el);
+    if (mode === "stream") {
+      const unit = e.deltaMode === 1 ? 3 : 100;
+      scroll(x, y, -e.deltaX / unit, -e.deltaY / unit);
+    } else {
+      const d = Math.sign(e.deltaY) * vh * 0.3;
+      postInput({ type: "swipe", x1: x, y1: y, x2: x, y2: Math.max(0, Math.min(vh - 1, y - d)), ms: 250 });
+    }
+  }, { passive: false });
+}
+bindPointer(canvas); bindPointer(shot);
+
+// ── 鍵盤 ──────────────────────────────────────────────
+const KEYMAP = { Enter: 66, Backspace: 67, Delete: 112, Tab: 61, Escape: 111, ArrowUp: 19, ArrowDown: 20,
+  ArrowLeft: 21, ArrowRight: 22, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
+document.addEventListener("keydown", e => {
+  if (e.target === $("txt")) return;
+  if (e.ctrlKey && e.key.toLowerCase() === "v") {
+    navigator.clipboard && navigator.clipboard.readText().then(injectText).catch(() => {});
+    e.preventDefault(); return;
+  }
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (KEYMAP[e.key] !== undefined) { pressKey(KEYMAP[e.key]); e.preventDefault(); return; }
+  if (e.key.length === 1) { injectText(e.key); e.preventDefault(); }
+});
+$("txt").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing) { injectText(e.target.value); e.target.value = ""; canvas.focus(); }
+});
+
+// ── 工具列 ────────────────────────────────────────────
+document.querySelectorAll("[data-key]").forEach(b => b.addEventListener("click", () => {
+  const k = b.dataset.key;
+  k === "back" ? backOrScreenOn() : pressKey(parseInt(k, 10));
+}));
+document.querySelectorAll("[data-ctl]").forEach(b => b.addEventListener("click", () => {
+  const t = parseInt(b.dataset.ctl, 10);
+  if (mode === "shot") {
+    if (t === 5) postInput({ type: "key", code: 83 });
+    return;
+  }
+  sendCtl(new Uint8Array([t]));
+}));
+$("btnPower").addEventListener("click", () => {
+  if (mode !== "stream") return;
+  panelPower = !panelPower;
+  sendCtl(new Uint8Array([10, panelPower ? 1 : 0]));
+  $("btnPower").textContent = "面板螢幕：" + (panelPower ? "開" : "關");
+});
+$("btnShot").addEventListener("click", () => {
+  const a = document.createElement("a");
+  const ts = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+  a.download = `${serial.replace(/[:.]/g, "_")}_${ts}.png`;
+  if (mode === "stream") a.href = canvas.toDataURL("image/png");
+  else a.href = shot.src;
+  a.click();
+});
+$("btnFull").addEventListener("click", () => {
+  document.fullscreenElement ? document.exitFullscreen() : $("main").requestFullscreen();
+});
+$("btnReconnect").addEventListener("click", connect);
+$("quality").addEventListener("change", connect);
+$("mode").addEventListener("change", e => { mode = e.target.value; connect(); });
+
+setInterval(() => {
+  $("stFps").textContent = `${frames} fps`;
+  $("stRes").textContent = vw ? `${vw}×${vh}` : "—";
+  frames = 0;
+}, 1000);
+window.addEventListener("beforeunload", disconnect);
+
+if (qs.get("mode") === "shot") { mode = "shot"; $("mode").value = "shot"; }
+connect();
+})();
+</script>
+</body>
+</html>

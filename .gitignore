@@ -1,0 +1,17 @@
+# 打包產出（可由 build.bat 重新產生）
+build/
+dist/
+release/
+*.spec
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+
+# 舊版執行檔（只留原始碼在 git）
+legacy/v13/APK_Installer_V13/
+
+# 執行時產生
+*.tmp
+time_sync_log.txt
