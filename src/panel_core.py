@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-面板管理工具 — ADB 核心功能（不含 UI）
+Android Panel Management — ADB 核心功能（不含 UI）
 所有函式都以 serial（"IP:port"）為對象，回傳 (成功與否, 訊息) 或資料。
 """
 
@@ -41,11 +41,50 @@ ICON_DIR = DATA_DIR / "icon"
 DEFAULT_PORT = 5555
 
 
+LOCAL_ADB = APP_DIR / "adb" / "adb.exe"          # 「下載 adb」存放處（程式旁邊）
+PLATFORM_TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+
+
 def default_adb():
-    if BUNDLED_ADB.exists():
-        return str(BUNDLED_ADB)
+    """依序找：內建 → 程式旁下載的 → Android SDK → PATH；都沒有時回傳內建路徑（讓 UI 提示下載）"""
+    import shutil
     sdk = Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk" / "platform-tools" / "adb.exe"
-    return str(sdk)
+    for p in (BUNDLED_ADB, LOCAL_ADB, sdk):
+        if p.is_file():
+            return str(p)
+    return shutil.which("adb") or str(BUNDLED_ADB)
+
+
+def download_adb(progress=None):
+    """從 Google 官方下載 Platform-Tools，取出 adb.exe 與相依 DLL 到程式旁的 adb\ → 回傳 adb.exe 路徑"""
+    import shutil
+    import urllib.request
+    import zipfile
+    dest = LOCAL_ADB.parent
+    dest.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="adb_dl_")) / "platform-tools.zip"
+    req = urllib.request.Request(PLATFORM_TOOLS_URL, headers={"User-Agent": "AndroidPanelManagement"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        done = 0
+        while True:
+            chunk = r.read(256 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(done, total)
+    with zipfile.ZipFile(tmp) as z:
+        names = [n for n in z.namelist() if n.count("/") == 1 and
+                 (n.lower().endswith(".dll") or n.lower().endswith("/adb.exe"))]
+        if not any(n.lower().endswith("/adb.exe") for n in names):
+            raise RuntimeError("下載的檔案裡沒有 adb.exe")
+        for n in names:
+            with z.open(n) as src, open(dest / Path(n).name, "wb") as out:
+                shutil.copyfileobj(src, out)
+    shutil.rmtree(tmp.parent, ignore_errors=True)
+    return str(LOCAL_ADB)
 
 
 # ── 設定檔 ──────────────────────────────────────────────────

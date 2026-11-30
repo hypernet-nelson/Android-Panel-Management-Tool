@@ -3,8 +3,8 @@
 工具自我更新：從共用資料夾（例如 \\\\NAS\\tools\\PanelTool）取得新版。
 
 共用資料夾內容（由 build.bat 產生在 release\\，整份複製過去即可）：
-  version.json        {"version": "14.2", "zip": "PanelTool_V14.zip", "date": "...", "notes": "..."}
-  PanelTool_V14.zip   打包好的程式（內含 PanelTool_V14\\ 資料夾）
+  version.json        {"version": "14.2", "zip": "AndroidPanelManagement.zip", "date": "...", "notes": "..."}
+  AndroidPanelManagement.zip   打包好的程式（內含 AndroidPanelManagement\\ 資料夾）
 
 更新流程：複製 zip → 解壓到暫存 → 寫一個 .bat：等本程式結束 → robocopy 覆蓋（保留 config.json）→ 重新啟動
 """
@@ -43,31 +43,39 @@ def github_repo(src):
     return None
 
 
-def _github_latest(repo):
+def _gh_headers(token, accept="application/vnd.github+json"):
+    h = {"User-Agent": "AndroidPanelManagement-Updater", "Accept": accept}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    return h
+
+
+def _github_latest(repo, token=""):
     import urllib.request
-    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
-                                 headers={"User-Agent": "PanelTool-Updater", "Accept": "application/vnd.github+json"})
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest", headers=_gh_headers(token))
     with urllib.request.urlopen(req, timeout=10) as r:
         rel = json.loads(r.read().decode("utf-8"))
     zips = [a for a in rel.get("assets", []) if a.get("name", "").lower().endswith(".zip")]
-    asset = next((a for a in zips if a["name"].lower().startswith("paneltool")), zips[0] if zips else None)
+    asset = next((a for a in zips if a["name"].lower().startswith(("androidpanel", "paneltool"))), zips[0] if zips else None)
     if not asset:
         raise RuntimeError(f"最新版 {rel.get('tag_name')} 沒有附上 zip")
-    return {"version": rel.get("tag_name", "0").lstrip("vV"), "zip": asset["name"], "url": asset["browser_download_url"],
+    return {"version": rel.get("tag_name", "0").lstrip("vV"), "zip": asset["name"],
+            "url": asset["url"] if token else asset["browser_download_url"], "token": token,
             "date": (rel.get("published_at") or "")[:10], "notes": (rel.get("body") or "").strip()[:300]}
 
 
-def check(update_dir, current):
+def check(update_dir, current, token=""):
     """update_dir 可以是共用資料夾或 GitHub 儲存庫網址 → (有新版?, info 或 錯誤訊息)"""
     if not update_dir:
         return False, "尚未設定更新來源"
     repo = github_repo(update_dir)
     if repo:
         try:
-            info = _github_latest(repo)
+            info = _github_latest(repo, token)
         except Exception as e:
             code = getattr(e, "code", None)
-            msg = "找不到儲存庫或還沒有發佈版本" if code == 404 else str(e)
+            msg = ("找不到儲存庫或還沒有發佈版本；私人儲存庫需要在設定填入 GitHub 權杖" if code == 404
+                   else "GitHub 權杖無效或已過期" if code == 401 else str(e))
             return False, f"無法從 GitHub 取得更新（{repo}）：{msg}"
         return ver_tuple(info["version"]) > ver_tuple(current), info
     vf = Path(update_dir) / "version.json"
@@ -92,7 +100,9 @@ def prepare(update_dir, info):
     z = work / info["zip"]
     if info.get("url"):                                   # GitHub Releases
         import urllib.request
-        req = urllib.request.Request(info["url"], headers={"User-Agent": "PanelTool-Updater"})
+        tok = info.get("token", "")
+        req = urllib.request.Request(info["url"], headers=_gh_headers(tok, "application/octet-stream") if tok
+                                     else {"User-Agent": "AndroidPanelManagement-Updater"})
         with urllib.request.urlopen(req, timeout=120) as r, open(z, "wb") as f:
             shutil.copyfileobj(r, f)
     else:
@@ -106,7 +116,8 @@ def prepare(update_dir, info):
     return exes[0].parent, work
 
 
-def launch_swap(new_dir, work, app_dir, exe_name, pid):
+def launch_swap(new_dir, work, app_dir, exe_name, pid, old_exe=None):
+    """exe_name＝新版 exe 檔名；old_exe 與它不同時（程式改名），換檔後刪除舊 exe"""
     """寫更新腳本並在背景執行；呼叫端接著要結束程式"""
     work = Path(work)
     bat = work / "apply_update.bat"
@@ -126,6 +137,8 @@ def launch_swap(new_dir, work, app_dir, exe_name, pid):
         ":swap",
         f'robocopy "{new_dir}" "{app_dir}" /E /XF {xf} /R:5 /W:1 /NP /NFL /NDL > "{log}"',
         f'if errorlevel 8 (echo FAILED>>"{log}") else (echo OK>>"{log}")',
+        *([f'if exist "{Path(app_dir) / old_exe}" del /f /q "{Path(app_dir) / old_exe}"']
+          if old_exe and old_exe.lower() != exe_name.lower() else []),
         f'start "" /D "{app_dir}" "{Path(app_dir) / exe_name}"',
     ]
     bat.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))

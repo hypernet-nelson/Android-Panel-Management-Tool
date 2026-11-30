@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-面板管理工具 v14 — PySide6 桌面版
+Android Panel Management v14 — PySide6 桌面版
 （畫面牆 / 遠端操作 在瀏覽器開啟，由 panel_web 提供）
 """
 
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 import panel_core as core
+import changelog
 import guide
 import ntp_server
 import updater
@@ -36,8 +37,8 @@ import ui_theme as ui
 from panel_web import WebServer
 from ui_theme import THEMES, qss
 
-APP_NAME = "面板管理工具"
-APP_VER = "14.2"
+APP_NAME = "Android Panel Management"
+APP_VER = "14.3"
 
 # ── 跨執行緒 ────────────────────────────────────────────────
 
@@ -218,7 +219,7 @@ class ScanDialog(QDialog):
         lay.addLayout(top)
         local = "、".join(f"{name} {ip}" for r, ip, name in subs) or "（找不到網路介面）"
         lay.addWidget(hint(f"本機網路：{local}。可輸入範圍（192.168.1.1-254）、網段（192.168.1.0/24）或多組用逗號分隔。"
-                           "會同時偵測 ADB（5555）與 Qbic Web API（8080）。"))
+                           "會偵測 ADB（5555）；Qbic 面板另外偵測 Web API（8080），沒開 ADB 也找得到。"))
 
         self.prog = QProgressBar()
         self.prog.setTextVisible(False)
@@ -606,6 +607,7 @@ class MainWindow(QMainWindow):
         self._next_sync = None
         self._update_next_sync()
         QTimer.singleShot(5000, lambda: self._check_update(quiet=True))
+        QTimer.singleShot(1200, self._check_adb_on_start)
         if self.cfg["time_sync"].get("on_start"):
             QTimer.singleShot(4000, lambda: self.run_auto_sync("啟動時同步"))
 
@@ -630,6 +632,7 @@ class MainWindow(QMainWindow):
         self.theme_btn.setIcon(ui.icon("sun" if dark else "moon", self.t["rail_text"]))
         self._paint_nav_icons()
         self._render_guide()
+        self._render_about()
         self._set_log_open(self.log_open)
         self.refresh_table()
 
@@ -648,8 +651,12 @@ class MainWindow(QMainWindow):
         ("apps", "apps", "App 管理", "App 管理", "版本盤點：一次看多台裝的版本，只更新舊的；單台清單：啟動、停止、移除、匯出 APK。"),
         ("settings", "settings", "設定", "程式設定", "ADB 路徑、網頁伺服器、設備清單匯入匯出。"),
         ("guide", "help", "說明與教學", "說明與教學", "第一次接觸面板？從「開始之前」看起。設備狀態旁的「怎麼處理」也會帶你到這裡。"),
+        ("about", "info", "關於", "關於", "版本資訊與更新紀錄。"),
     ]
-    BOTTOM_PAGES = ("settings", "guide")
+    BOTTOM_PAGES = ("settings", "guide", "about")
+
+    def page_index(self, key):
+        return next(i for i, p in enumerate(self.PAGES) if p[0] == key)
 
     def _nav_btn(self, text, ic, slot=None, tip=None, checkable=False):
         b = QPushButton("  " + text)
@@ -690,6 +697,7 @@ class MainWindow(QMainWindow):
         rl.setSpacing(2)
         brand = QLabel(APP_NAME)
         brand.setObjectName("brand")
+        brand.setWordWrap(True)
         bsub = QLabel(f"面板批次管理 v{APP_VER}")
         bsub.setObjectName("brandSub")
         bl = QVBoxLayout()
@@ -715,7 +723,7 @@ class MainWindow(QMainWindow):
         self.nav_group.setExclusive(True)
         builders = {"install": self._tab_install, "control": self._tab_control, "time": self._tab_time,
                     "network": self._tab_network, "display": self._tab_display, "apps": self._tab_apps,
-                    "settings": self._tab_settings, "guide": self._tab_guide}
+                    "settings": self._tab_settings, "guide": self._tab_guide, "about": self._tab_about}
         self.page_btns = []
         for i, (key, ic, nav, title, desc) in enumerate(self.PAGES):
             b = self._nav_btn(nav, ic, lambda _=False, n=i: self.go_page(n), checkable=True)
@@ -733,14 +741,15 @@ class MainWindow(QMainWindow):
         rl.addWidget(self._nav_btn("遠端操作", "remote", self.open_remote, "即時操作選取的面板"))
         rl.addStretch(1)
         self._rail_line(rl)
-        rl.addWidget(self.page_btns[-2])     # 設定
+        rl.addWidget(self.page_btns[self.page_index("settings")])
         self.theme_btn = QPushButton("  深色模式")
         self.theme_btn.setObjectName("nav")
         self.theme_btn.setIconSize(QSize(18, 18))
         self.theme_btn.setCursor(Qt.PointingHandCursor)
         self.theme_btn.setFocusPolicy(Qt.TabFocus)
         self.theme_btn.clicked.connect(self.toggle_theme)
-        rl.addWidget(self.page_btns[-1])     # 說明與教學
+        rl.addWidget(self.page_btns[self.page_index("guide")])
+        rl.addWidget(self.page_btns[self.page_index("about")])
         rl.addWidget(self.theme_btn)
         outer.addWidget(rail)
 
@@ -1666,7 +1675,6 @@ class MainWindow(QMainWindow):
             16,
             btn("截圖存到電腦", self._screenshots),
             btn("匯出 logcat", self._logcat)))
-        gl.addWidget(hint("USB 封鎖適用 Qbic 1070（RK3568）：封鎖 USB-A 與 USB-C OTG，並寫入開機腳本。"))
         lay.addWidget(g)
 
         g = QGroupBox("自訂指令（adb shell）")
@@ -1854,8 +1862,7 @@ class MainWindow(QMainWindow):
         self.as_status.setObjectName("sub")
         gl.addLayout(row(self.as_status, None, btn("儲存設定", self._save_sync, "primary"),
                          btn("立即同步一次", lambda: self.run_auto_sync("手動執行"))))
-        gl.addWidget(hint("程式需保持開啟。若要關閉程式也能定時同步，可在 Windows「工作排程器」"
-                          "建立工作執行：PanelTool_V14.exe --sync-time（使用這裡的對象與選項）。"))
+        gl.addWidget(hint("程式需保持開啟。"))
         lay.addWidget(g)
         lay.addStretch(1)
         return page_scroll(lay)
@@ -1913,8 +1920,6 @@ class MainWindow(QMainWindow):
         self.ntp_ip.setMinimumWidth(240)
         self.ntp_point_b = btn("套用到面板", self._ntp_point, "primary")
         gl.addLayout(row(QLabel("讓面板向這台電腦對時"), self.ntp_ip, self.ntp_point_b))
-        gl.addWidget(hint("會把選取面板的 NTP 伺服器設成這個 IP 並開啟自動對時，幾秒後自動讀取面板時間顯示誤差。"
-                          "Android 10 以下的面板會先同步一次電腦時間，重開機後才改由 NTP 對時。"))
         QTimer.singleShot(1500, self._ntp_check)
         return g
 
@@ -1938,11 +1943,10 @@ class MainWindow(QMainWindow):
             src = "以本機時間為準" if st["sync_type"].upper() == "NOSYNC" else f"時間來源 {st['peers'].split(',')[0] or '系統預設'}"
             self._ntp_set("ntp", "ok" if st["ntp_enabled"] else "bad",
                           (f"已開啟，{src}" if st["ntp_enabled"] else "未開啟（Windows 預設）"))
-            fw_txt = "Windows 防火牆已允許" if st["firewall"] else "Windows 防火牆未允許（面板會連不進來）"
-            if st["other_fw"]:
-                fw_txt += (f"；另外偵測到 {'、'.join(st['other_fw'])}，"
-                           "請在該軟體的防火牆也允許 UDP 123 連入，否則面板連不進來")
-            self._ntp_set("firewall", ("warn" if st["other_fw"] else "ok") if st["firewall"] else "bad", fw_txt)
+            self._ntp_set("firewall", ("warn" if st["other_fw"] else "ok") if st["firewall"] else "bad",
+                          "此 port 需開放，否則 NTP 無法使用")
+            self.ntp_marks["firewall"][1].setToolTip(
+                f"偵測到 {'、'.join(st['other_fw'])}：也要在該軟體開放 UDP 123" if st["other_fw"] else "")
             if st["local_reply"]:
                 self._ntp_set("reply", "ok", f"正常，與系統時鐘差 {st['local_offset'] * 1000:+.0f} 毫秒")
             else:
@@ -2715,6 +2719,54 @@ class MainWindow(QMainWindow):
             return all(r[0] for r in res), "；".join(r[1] for r in res)
         self.run_batch("匯出 APK", [d], fn, after=lambda: os.startfile(folder))
 
+    # ════════════════ 分頁：關於 ════════════════
+    def _tab_about(self):
+        w = QWidget()
+        w.setObjectName("page")
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 8, 4, 4)
+        top = QFrame()
+        top.setObjectName("card")
+        tl = QHBoxLayout(top)
+        tl.setContentsMargins(18, 14, 18, 14)
+        tl.setSpacing(16)
+        logo = QLabel()
+        png = core.ICON_DIR / "app.png"
+        if png.exists():
+            logo.setPixmap(QIcon(str(png)).pixmap(84, 84))
+        tl.addWidget(logo)
+        info = QVBoxLayout()
+        name = QLabel(APP_NAME)
+        name.setObjectName("pageTitle")
+        info.addWidget(name)
+        info.addWidget(QLabel(f"版本 v{APP_VER}　（{changelog.CHANGES[0][1]}）"))
+        sub = QLabel("透過 ADB 批次管理 Android 面板：安裝 APK、遠端控制、時間同步、版本盤點、畫面牆與遠端操作。")
+        sub.setObjectName("sub")
+        sub.setWordWrap(True)
+        info.addWidget(sub)
+        self.about_upd = hint("")
+        info.addWidget(self.about_upd)
+        tl.addLayout(info, 1)
+        tl.addWidget(btn("檢查更新", lambda: self._check_update(quiet=False)), 0, Qt.AlignTop)
+        lay.addWidget(top)
+        head = QLabel("版本紀錄")
+        head.setObjectName("sectionTitle")
+        lay.addSpacing(6)
+        lay.addWidget(head)
+        self.about_log = QTextBrowser()
+        self.about_log.setObjectName("guide")
+        self.about_log.document().setDocumentMargin(14)
+        lay.addWidget(self.about_log, 1)
+        lic = hint("內含 scrcpy-server 3.3.4（Apache 2.0）與 Android SDK Platform-Tools 的 adb。")
+        lay.addWidget(lic)
+        return w
+
+    def _render_about(self):
+        if hasattr(self, "about_log"):
+            self.about_log.setHtml(changelog.html(self.t))
+            src = self.cfg.get("update_dir", "")
+            self.about_upd.setText(f"更新來源：{src}" if src else "尚未設定更新來源（設定 → 工具更新）")
+
     # ════════════════ 分頁：說明與教學 ════════════════
     def _tab_guide(self):
         self.guide_view = QTextBrowser()
@@ -2732,7 +2784,7 @@ class MainWindow(QMainWindow):
 
     def show_guide(self, anchor="before"):
         """切到「說明與教學」並捲到指定段落"""
-        self.go_page(len(self.PAGES) - 1)
+        self.go_page(self.page_index("guide"))
         QTimer.singleShot(0, lambda: self.guide_view.scrollToAnchor(anchor))
 
     # ════════════════ 分頁：設定 ════════════════
@@ -2747,7 +2799,11 @@ class MainWindow(QMainWindow):
         gl.addLayout(row(btn("重新啟動 ADB 服務", self._restart_adb),
                          btn("中斷所有 ADB 連線", lambda: self.run_bg(lambda: self.adb().run(["disconnect"]),
                                                                     lambda r: self._log("已中斷所有連線", "info")))))
-        gl.addWidget(hint("程式已內建 ADB，通常不需更改。"))
+        self.adb_status = hint("")
+        self.adb_dl_b = btn("下載 adb（Google 官方）", self._download_adb,
+                            tip="找不到 adb 時，從 Google 下載 Android SDK Platform-Tools 的 adb 到程式旁")
+        gl.addLayout(row(self.adb_status, None, self.adb_dl_b))
+        self._adb_status()
         lay.addWidget(g)
 
         g = QGroupBox("網頁伺服器（畫面牆 / 遠端操作）")
@@ -2766,11 +2822,12 @@ class MainWindow(QMainWindow):
         gl.addLayout(row(QLabel("更新來源"), self.upd_dir,
                          btn("瀏覽…", self._pick_update_dir), btn("儲存並檢查", self._save_update_dir, "primary"),
                          stretch=False))
+        self.upd_token = QLineEdit(self.cfg.get("github_token", ""))
+        self.upd_token.setEchoMode(QLineEdit.Password)
+        self.upd_token.setPlaceholderText("私人 GitHub 儲存庫才需要（唯讀權杖）")
+        gl.addLayout(row(QLabel("GitHub 權杖"), self.upd_token, stretch=False))
         self.upd_lbl = hint(f"目前版本 v{APP_VER}。")
         gl.addWidget(self.upd_lbl)
-        gl.addWidget(hint("工具啟動時會自動檢查，更新後 config.json 會保留。發佈新版：先執行 build.bat，"
-                          "共用資料夾→把 release 裡的 zip 與 version.json 複製過去；"
-                          "GitHub→執行 python tools/publish_github.py。"))
         lay.addWidget(g)
 
         g = QGroupBox("資料")
@@ -2781,6 +2838,51 @@ class MainWindow(QMainWindow):
         lay.addWidget(g)
         lay.addStretch(1)
         return page_scroll(lay)
+
+    def _adb_status(self):
+        p = self.cfg["adb"]
+        if not os.path.isfile(p):
+            self.adb_status.setText("找不到 adb：請按右邊的按鈕下載，或用「瀏覽…」指定 adb.exe。")
+        elif Path(p) == core.BUNDLED_ADB:
+            self.adb_status.setText("使用程式內建的 adb，換到其他電腦也會自動使用，不需設定。")
+        else:
+            self.adb_status.setText(f"使用：{p}")
+
+    def _download_adb(self):
+        self.adb_dl_b.setEnabled(False)
+        self._log("從 Google 下載 Android SDK Platform-Tools（adb）…", "head")
+
+        def prog(done, total):
+            self.bus.call.emit(lambda: self.prog_lbl.setText(f"下載 adb {done * 100 // total}%"))
+
+        def work():
+            try:
+                return True, core.download_adb(prog)
+            except Exception as e:
+                return False, str(e)
+
+        def done(res):
+            ok, val = res
+            self.adb_dl_b.setEnabled(True)
+            self.prog_lbl.setText("就緒")
+            if ok:
+                self.cfg["adb"] = val
+                self.adb_edit.setText(val)
+                self.save()
+                self._log(f"adb 下載完成：{val}", "ok")
+            else:
+                self._log(f"adb 下載失敗：{val}（請確認這台電腦能連上網際網路）", "fail")
+            self._adb_status()
+        self.run_bg(work, done)
+
+    def _check_adb_on_start(self):
+        if os.path.isfile(self.cfg["adb"]):
+            return
+        self._log("找不到 adb，無法連線面板。", "fail")
+        if QMessageBox.question(self, "找不到 adb",
+                                "這台電腦找不到 adb，工具無法連線面板。\n要從 Google 官方下載嗎？（約 7 MB）") == QMessageBox.Yes:
+            self.go_page(self.page_index("settings"))
+            self._download_adb()
 
     def _pick_adb(self):
         f, _ = QFileDialog.getOpenFileName(self, "選擇 adb.exe", "", "adb.exe (adb.exe)")
@@ -2795,6 +2897,7 @@ class MainWindow(QMainWindow):
         self.cfg["adb"] = p
         self.save()
         self._log(f"ADB 路徑已設為 {p}", "info")
+        self._adb_status()
 
     def _restart_adb(self):
         def work():
@@ -2837,6 +2940,7 @@ class MainWindow(QMainWindow):
 
     def _save_update_dir(self):
         self.cfg["update_dir"] = self.upd_dir.text().strip()
+        self.cfg["github_token"] = self.upd_token.text().strip()
         self.save()
         self._check_update(quiet=False)
 
@@ -2860,7 +2964,8 @@ class MainWindow(QMainWindow):
                 self.upd_lbl.setText(msg)
                 if not quiet:
                     self._log(msg, "info")
-        self.run_bg(lambda: updater.check(src, APP_VER), done, quiet=quiet)
+        tok = self.cfg.get("github_token", "")
+        self.run_bg(lambda: updater.check(src, APP_VER, tok), done, quiet=quiet)
 
     def _do_update(self):
         info = getattr(self, "_upd_info", None)
@@ -2887,7 +2992,8 @@ class MainWindow(QMainWindow):
                 return
             new_dir, work = data
             self.save()
-            updater.launch_swap(new_dir, work, core.APP_DIR, Path(sys.executable).name, os.getpid())
+            new_exe = next(Path(new_dir).glob("*.exe")).name
+            updater.launch_swap(new_dir, work, core.APP_DIR, new_exe, os.getpid(), old_exe=Path(sys.executable).name)
             self._log("即將重新啟動…", "info")
             QTimer.singleShot(300, QApplication.instance().quit)
 

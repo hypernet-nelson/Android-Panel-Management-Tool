@@ -3,7 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 echo.
 echo ====================================================
-echo   面板管理工具 v14 --- 打包成 exe
+echo   Android Panel Management --- 打包成 exe
 echo ====================================================
 echo.
 
@@ -24,13 +24,13 @@ if errorlevel 1 (
 )
 
 if exist build rmdir /s /q build
-if exist dist\PanelTool_V14 rmdir /s /q dist\PanelTool_V14
+if exist dist\AndroidPanelManagement rmdir /s /q dist\AndroidPanelManagement
 if not exist release mkdir release
 
 echo [打包] 開始打包...
 python -m PyInstaller --noconfirm --clean ^
     --onedir --windowed ^
-    --name "PanelTool_V14" ^
+    --name "AndroidPanelManagement" ^
     --distpath dist --workpath build --specpath build ^
     --paths src ^
     --add-data "%~dp0resources\adb;adb" ^
@@ -58,14 +58,14 @@ if errorlevel 1 (
 )
 
 echo [ZIP] 壓縮...
-powershell -NoProfile -Command "Compress-Archive -Path 'dist\PanelTool_V14' -DestinationPath 'release\PanelTool_V14.zip' -Force"
+powershell -NoProfile -Command "Compress-Archive -Path 'dist\AndroidPanelManagement' -DestinationPath 'release\AndroidPanelManagement.zip' -Force"
 python tools\make_version_json.py
 
 echo.
 echo ====================================================
 echo   完成！
-echo   輸出: dist\PanelTool_V14\PanelTool_V14.exe
-echo   ZIP : release\PanelTool_V14.zip
+echo   輸出: dist\AndroidPanelManagement\AndroidPanelManagement.exe
+echo   ZIP : release\AndroidPanelManagement.zip
 echo   發佈：把 release 裡的 zip 與 version.json 複製到更新來源資料夾
 echo ====================================================
 pause

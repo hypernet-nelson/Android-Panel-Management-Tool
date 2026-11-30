@@ -1,16 +1,16 @@
-# 面板管理工具 v14.1
+# Android Panel Management
 
-批次管理 Qbic Android 看板面板（透過 ADB）的 Windows 桌面工具：安裝 APK、傳檔、遠端控制、時間同步、網路與顯示設定、App 管理，另有在瀏覽器開啟的畫面牆與遠端操作（scrcpy）。
+批次管理 Android 面板（看板、會議室面板、平板等任何可用 ADB 連線的 Android 設備）的 Windows 桌面工具：安裝 APK、傳檔、遠端控制、時間同步、網路與顯示設定、App 管理，另有在瀏覽器開啟的畫面牆與遠端操作（scrcpy）。
 
 ## 下載
 
-到 [Releases](https://github.com/hypernet-nelson/android-panel-management/releases) 下載最新的 `PanelTool_V14.zip`，解壓後執行 `PanelTool_V14.exe`。之後在「設定 → 工具更新」填入本儲存庫網址，工具開啟時就會自動檢查新版。
+到 [Releases](https://github.com/hypernet-nelson/android-panel-management/releases) 下載最新的 `AndroidPanelManagement.zip`，解壓後執行 `AndroidPanelManagement.exe`。之後在「設定 → 工具更新」填入本儲存庫網址，工具開啟時就會自動檢查新版。
 
 ## 執行
 
 - **開發版**：`python src\panel_app.py`（需要 Python 3 與 PySide6）
-- **打包**：執行 `build.bat` → `dist\PanelTool_V14\PanelTool_V14.exe`，壓縮檔在 `release\PanelTool_V14.zip`
-- **命令列時間同步**：`python src\panel_app.py --sync-time`（打包版：`PanelTool_V14.exe --sync-time`）
+- **打包**：執行 `build.bat` → `dist\AndroidPanelManagement\AndroidPanelManagement.exe`，壓縮檔在 `release\AndroidPanelManagement.zip`
+- **命令列時間同步**：`python src\panel_app.py --sync-time`（打包版：`AndroidPanelManagement.exe --sync-time`）
 
 ## 資料夾
 

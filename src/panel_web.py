@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-面板管理工具 — 本機網頁伺服器（畫面牆 + 遠端操作）
+Android Panel Management — 本機網頁伺服器（畫面牆 + 遠端操作）
 只監聽 127.0.0.1。HTTP 與 WebSocket 都用 asyncio 自行實作，不需額外套件。
 
 路由

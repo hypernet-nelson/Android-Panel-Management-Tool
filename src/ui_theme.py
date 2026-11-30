@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-面板管理工具 — 介面主題（配色 token、QSS、圖示、狀態標示）
+Android Panel Management — 介面主題（配色 token、QSS、圖示、狀態標示）
 設計規範見 design-system/panel-tool/MASTER.md
 """
 
@@ -166,6 +166,7 @@ _ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4'
            'M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     "help": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17h.01"/>',
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
     "scan": '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>'
             '<path d="M7 12h10"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',

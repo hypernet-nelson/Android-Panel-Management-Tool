@@ -8,10 +8,12 @@ import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "src"))
+from changelog import notes as _notes  # noqa: E402
 ver = re.search(r'APP_VER = "([^"]+)"', (root / "src" / "panel_app.py").read_text(encoding="utf-8")).group(1)
 out = root / "release" / "version.json"
 out.parent.mkdir(exist_ok=True)
-info = {"version": ver, "zip": "PanelTool_V14.zip", "date": datetime.date.today().isoformat(),
-        "notes": " ".join(sys.argv[1:])}
+info = {"version": ver, "zip": "AndroidPanelManagement.zip", "date": datetime.date.today().isoformat(),
+        "notes": " ".join(sys.argv[1:]) or _notes(ver)}
 out.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
 print(f"version.json: v{ver}")
