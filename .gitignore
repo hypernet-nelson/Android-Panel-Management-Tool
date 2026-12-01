@@ -15,3 +15,6 @@ legacy/v13/APK_Installer_V13/
 # 執行時產生
 *.tmp
 time_sync_log.txt
+
+# build.bat 暫存的打包版設定備份
+config.dist-backup.json

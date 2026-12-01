@@ -23,6 +23,13 @@ if errorlevel 1 (
     python -m pip install pyinstaller
 )
 
+tasklist /FI "IMAGENAME eq AndroidPanelManagement.exe" | find /I "AndroidPanelManagement.exe" >nul
+if not errorlevel 1 (
+    echo [ERROR] AndroidPanelManagement.exe 正在執行，請先關閉再打包（否則 dist 會被刪一半）
+    pause & exit /b 1
+)
+rem 打包版的設備清單 config.json 在 exe 旁，重新打包前先備份
+if exist dist\AndroidPanelManagement\config.json copy /y dist\AndroidPanelManagement\config.json config.dist-backup.json >nul
 if exist build rmdir /s /q build
 if exist dist\AndroidPanelManagement rmdir /s /q dist\AndroidPanelManagement
 if not exist release mkdir release
@@ -60,6 +67,10 @@ if errorlevel 1 (
 echo [ZIP] 壓縮...
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\AndroidPanelManagement' -DestinationPath 'release\AndroidPanelManagement.zip' -Force"
 python tools\make_version_json.py
+if exist config.dist-backup.json (
+    move /y config.dist-backup.json dist\AndroidPanelManagement\config.json >nul
+    echo [還原] dist 的 config.json
+)
 
 echo.
 echo ====================================================

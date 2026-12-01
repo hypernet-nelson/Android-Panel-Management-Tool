@@ -277,6 +277,59 @@ class Adb:
         return self.run(["-s", serial, "install", "-r", "-d", apk], timeout=timeout)
 
 
+# ── USB 線開啟網路 ADB ──────────────────────────────────────
+
+_SKIP_IFACES = ("lo", "p2p", "rmnet", "dummy", "tun", "ccmni", "rndis", "usb")
+
+
+def usb_devices(adb):
+    """USB 接上的設備（不含網路連線與模擬器）→ [{'serial', 'state', 'model'}]"""
+    _, out = adb.run(["devices", "-l"], timeout=10)
+    res = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or parts[0] in ("List", "*") or line.startswith("*"):
+            continue
+        serial, st = parts[0], parts[1]
+        if ":" in serial or serial.startswith("emulator-") or "._adb" in serial:
+            continue
+        model = next((p.split(":", 1)[1] for p in parts[2:] if p.startswith("model:")), "")
+        res.append({"serial": serial, "state": st, "model": model.replace("_", " ")})
+    return res
+
+
+def usb_panel_ips(adb, serial):
+    """USB 設備的 IPv4（有線網路排前面）→ [(iface, ip)]"""
+    ifs = [i for i in network_info(adb, serial)["ifaces"]
+           if not i["iface"].startswith(_SKIP_IFACES) and not i["ip"].startswith("169.254.")]
+    ifs.sort(key=lambda i: (not i["iface"].startswith("eth"), i["iface"]))
+    return [(i["iface"], i["ip"]) for i in ifs]
+
+
+def usb_enable_net_adb(adb, serial, ip, port=DEFAULT_PORT, wait=25):
+    """USB 設備：開啟網路 ADB 並從網路連上。
+    回傳 (state, persistent)：state 為網路連線狀態，persistent 表示重開機後仍會開著（需 root）。"""
+    persistent = False
+    try:
+        _, out = adb.su(serial, f"setprop persist.adb.tcp.port {port}; getprop persist.adb.tcp.port", timeout=10)
+        persistent = out.strip().splitlines()[-1:] == [str(port)]
+    except Exception:
+        pass
+    code, out = adb.run(["-s", serial, "tcpip", str(port)], timeout=15)
+    if code != 0 or "error" in out.lower():
+        raise RuntimeError(f"開啟網路 ADB 失敗：{out[:120]}")
+    net = f"{ip}:{port}"
+    deadline = time.time() + wait
+    st = "offline"
+    while time.time() < deadline:
+        time.sleep(1.5)
+        if port_open(ip, port, 1.0):
+            st = adb.connect(net)
+            if st in ("device", "unauthorized"):
+                break
+    return st, persistent
+
+
 def qbic_public_info(ip, timeout=2):
     """Qbic 面板內建 Web API（port 8080）的公開資訊，不需密碼"""
     import urllib.request

@@ -38,7 +38,7 @@ from panel_web import WebServer
 from ui_theme import THEMES, qss
 
 APP_NAME = "Android Panel Management"
-APP_VER = "14.4"
+APP_VER = "14.5"
 
 # ── 跨執行緒 ────────────────────────────────────────────────
 
@@ -423,7 +423,9 @@ class AddPanelWizard(QDialog):
         gl = QVBoxLayout(g)
         gl.addWidget(QLabel("面板「設定」→「開發人員選項」→ 打開「USB 偵錯」與「Open net adb」，\n"
                             "再到「關於平板電腦」記下 IP 位址。"))
-        gl.addLayout(row(btn("看圖文教學", lambda: GuideDialog(self, self.win, "enable").show())))
+        gl.addLayout(row(btn("看圖文教學", lambda: GuideDialog(self, self.win, "enable").show()),
+                         btn("找不到網路 ADB 開關？改用 USB 線", self._to_usb, "tool",
+                             "只要打開「USB 偵錯」並用 USB 線接電腦，工具會幫你開網路 ADB")))
         lay.addWidget(g)
 
         g = QGroupBox("第 2 步　輸入面板 IP")
@@ -506,11 +508,13 @@ class AddPanelWizard(QDialog):
                 return
             st, data = res
             if st == "unreach":
-                self._set("bad", f"連不到 {ip}",
-                          "確認面板有開機、網路線有接、IP 正確，且和這台電腦在同一個網段。每 2 秒會自動再試。")
+                self._set("bad", f"連不到 {ip} 的 ADB",
+                          "確認面板有開機、網路線有接、IP 正確，且和這台電腦在同一個網段。每 2 秒會自動再試。"
+                          "面板上找不到網路 ADB 開關時，可按第 1 步的「改用 USB 線」。")
             elif st == "noadb":
                 self._set("warn", f"找到 Qbic 面板（{data.get('model_id', '')}），但還沒開 ADB",
-                          "回到第 1 步，在面板上打開「USB 偵錯」與「Open net adb」。開好後這裡會自動往下走。")
+                          "回到第 1 步，在面板上打開「USB 偵錯」與「Open net adb」。開好後這裡會自動往下走。"
+                          "找不到開關時，可按第 1 步的「改用 USB 線」。")
             elif st == "unauthorized":
                 self._set("warn", "請到面板上按「允許」",
                           "面板畫面會跳出「要允許 USB 偵錯嗎？」，勾選「一律允許透過這台電腦進行」再按「允許」。")
@@ -532,6 +536,10 @@ class AddPanelWizard(QDialog):
                 return ("error:" + str(e)[:60], None)
         self.win.run_bg(work_safe, done, quiet=True)
 
+    def _to_usb(self):
+        self.reject()
+        QTimer.singleShot(0, self.win.usb_wizard)
+
     def add(self):
         ip, port = self.target
         self.win.upsert_device(ip, port, group=self.group.currentText().strip(),
@@ -540,6 +548,255 @@ class AddPanelWizard(QDialog):
         self.win.refresh_table()
         self.win._log(f"已加入新面板 {self.name.text().strip() or ip}（{self.info.get('model', '')}）", "ok")
         self.accept()
+
+    def done(self, r):
+        self.timer.stop()
+        super().done(r)
+
+
+class UsbSetupWizard(QDialog):
+    """用 USB 線開啟網路 ADB：面板開 USB 偵錯 → 接線 → 確認 IP → 開網路 ADB → 加入清單（可連續處理多台）"""
+    POLL_MS = 2000
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.setWindowTitle("用 USB 線開啟網路 ADB")
+        self.resize(660, 640)
+        self.busy = False          # 背景偵測中
+        self.working = False       # 正在開啟網路 ADB
+        self.cur = None            # 目前的 USB 設備 serial
+        self.cur_info = {}         # 目前設備的資訊（USB 讀取）
+        self.finished_usb = set()  # 已完成的 USB serial（避免重複處理）
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+
+        g = QGroupBox("第 1 步　在面板上打開「USB 偵錯」")
+        gl = QVBoxLayout(g)
+        gl.addWidget(QLabel("面板「設定」→「關於」→ 連點「版本號碼」7 次，叫出「開發人員選項」，\n"
+                            "再到「開發人員選項」打開「USB 偵錯」。網路 ADB 不用自己找，工具會幫你開。"))
+        gl.addLayout(row(btn("看圖文教學", lambda: GuideDialog(self, self.win, "usb").show())))
+        lay.addWidget(g)
+
+        g = QGroupBox("第 2 步　用 USB 線連接面板和這台電腦")
+        gl = QVBoxLayout(g)
+        gl.addWidget(hint("用可以傳輸資料的線（只能充電的線不行），接面板的 USB-C 或 Micro-USB（OTG）孔。"
+                          "面板跳出「允許 USB 偵錯」時，勾「一律允許」再按「允許」。"))
+        self.usb_status = QLabel("")
+        self.usb_status.setWordWrap(True)
+        self.usb_status.setMinimumHeight(40)
+        self.usb_detail = hint("")
+        self.usb_pick = QComboBox()
+        self.usb_pick.currentIndexChanged.connect(self._pick_changed)
+        self.usb_pick.hide()
+        gl.addWidget(self.usb_status)
+        gl.addWidget(self.usb_detail)
+        gl.addWidget(self.usb_pick)
+        lay.addWidget(g)
+
+        g = QGroupBox("第 3 步　確認面板 IP")
+        f = QFormLayout(g)
+        self.ip = QComboBox()
+        self.ip.setEditable(True)
+        self.ip.lineEdit().setPlaceholderText("接上後會自動讀出，也可以自己輸入")
+        self.ip.editTextChanged.connect(lambda _: self._update_buttons())
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("選填，例如 3F 會議室 A")
+        self.group = QComboBox()
+        self.group.setEditable(True)
+        self.group.addItem("")
+        self.group.addItems(sorted(win.groups()))
+        f.addRow("IP 位址", self.ip)
+        f.addRow("名稱", self.name)
+        f.addRow("群組", self.group)
+        lay.addWidget(g)
+
+        g = QGroupBox("第 4 步　開啟網路 ADB 並加入清單")
+        gl = QVBoxLayout(g)
+        self.status = QLabel("完成前面三步後，按「開啟並加入清單」。")
+        self.status.setWordWrap(True)
+        self.status.setMinimumHeight(40)
+        self.detail = hint("")
+        gl.addWidget(self.status)
+        gl.addWidget(self.detail)
+        lay.addWidget(g)
+        lay.addStretch(1)
+
+        self.go = btn("開啟並加入清單", self.enable, "primary")
+        self.go.setEnabled(False)
+        lay.addLayout(row(None, self.go, btn("關閉", self.reject)))
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._poll)
+        self._mark(self.usb_status, self.usb_detail, "idle", "等待 USB 連接…",
+                   "接上線後這裡會自動偵測（每 2 秒）。")
+        self.timer.start(self.POLL_MS)
+        QTimer.singleShot(0, self._poll)
+
+    def _mark(self, lbl, det, color_key, text, detail=""):
+        lbl.setText(f"<span style='color:{self.win.t[color_key]}; font-size:11pt'>●</span>&nbsp; <b>{text}</b>")
+        det.setText(detail)
+
+    def _ip_text(self):
+        return self.ip.currentText().split("（")[0].strip()
+
+    def _update_buttons(self):
+        ok = bool(self.cur) and not self.working and self.cur not in self.finished_usb
+        try:
+            ok = ok and len(core.parse_targets(self._ip_text())) == 1
+        except ValueError:
+            ok = False
+        self.go.setEnabled(ok)
+
+    # ── USB 偵測 ──
+    def _poll(self):
+        if self.busy or self.working:
+            return
+        self.busy = True
+        adb = self.win.adb()
+        want = self.usb_pick.currentData() if self.usb_pick.count() else None
+
+        def work():
+            devs = core.usb_devices(adb)
+            serials = [d["serial"] for d in devs]
+            todo = [s for s in serials if s not in self.finished_usb]
+            # 優先：使用者選的未完成設備 → 其他未完成設備 → 已完成的設備（提示拔線）
+            pick = (want if want in todo else todo[0] if todo else
+                    want if want in serials else serials[0] if serials else None)
+            info = None
+            if pick and pick != self.cur and pick not in self.finished_usb:
+                d = next(d for d in devs if d["serial"] == pick)
+                if d["state"] == "device":
+                    info = core.device_info(adb, pick)
+                    info["ips"] = core.usb_panel_ips(adb, pick)
+            return devs, pick, info
+
+        def work_safe():
+            try:
+                return work()
+            except Exception as e:
+                return [], None, {"error": str(e)[:100]}
+
+        self.win.run_bg(work_safe, self._polled, quiet=True)
+
+    def _polled(self, res):
+        self.busy = False
+        if not self.isVisible() or self.working:
+            return
+        devs, pick, info = res
+        # 下拉選單（多台同時接上時）
+        self.usb_pick.blockSignals(True)
+        self.usb_pick.clear()
+        for d in devs:
+            tag = "（已完成）" if d["serial"] in self.finished_usb else ""
+            self.usb_pick.addItem(f"{d['model'] or '未知型號'}　{d['serial']}{tag}", d["serial"])
+        if pick:
+            self.usb_pick.setCurrentIndex(max(0, self.usb_pick.findData(pick)))
+        self.usb_pick.blockSignals(False)
+        self.usb_pick.setVisible(len(devs) > 1)
+
+        if info and info.get("error"):
+            self._mark(self.usb_status, self.usb_detail, "bad", "讀取 USB 設備失敗", info["error"])
+            return
+        if not pick:
+            self.cur = None
+            self._mark(self.usb_status, self.usb_detail, "idle", "等待 USB 連接…",
+                       "還沒偵測到面板。確認第 1 步已打開「USB 偵錯」、線材可以傳資料、插的是面板的 USB-C／OTG 孔。"
+                       "Windows 若沒認到，可能需要安裝面板廠商的 USB 驅動。")
+            self._update_buttons()
+            return
+        d = next(d for d in devs if d["serial"] == pick)
+        if d["state"] == "unauthorized":
+            self.cur = None
+            self._mark(self.usb_status, self.usb_detail, "warn", "請到面板上按「允許」",
+                       "面板畫面會跳出「要允許 USB 偵錯嗎？」，勾選「一律允許透過這台電腦進行」再按「允許」。")
+        elif d["state"] != "device":
+            self.cur = None
+            self._mark(self.usb_status, self.usb_detail, "warn", f"USB 設備狀態：{d['state']}",
+                       "拔掉 USB 線再重接一次；仍然不行就把「USB 偵錯」關掉再打開。")
+        elif pick in self.finished_usb:
+            self._mark(self.usb_status, self.usb_detail, "ok", "這台已經完成",
+                       "可以拔掉 USB 線，接下一台面板，這裡會自動偵測。")
+        elif info:          # 新接上的設備
+            self.cur, self.cur_info = pick, info
+            self._mark(self.usb_status, self.usb_detail, "ok",
+                       f"已偵測到：{info.get('model', '') or d['model']}　Android {info.get('android', '')}",
+                       f"序號 {info.get('sn', '') or pick}　韌體 {info.get('build', '')}")
+            self.ip.clear()
+            for iface, ip in info.get("ips", []):
+                self.ip.addItem(f"{ip}（{'有線' if iface.startswith('eth') else 'Wi-Fi' if iface.startswith('wlan') else iface}）")
+            if not info.get("ips"):
+                self.ip.setEditText("")
+                self._mark(self.status, self.detail, "warn", "讀不到面板的 IP",
+                           "面板可能還沒接網路。接上網路線或連 Wi-Fi 後拔掉 USB 再接一次，或在上方直接輸入 IP。")
+            else:
+                self._mark(self.status, self.detail, "idle", "確認上方 IP 正確後，按「開啟並加入清單」。",
+                           "有多個 IP 時，選和這台電腦同一個網段的那個。")
+        self._update_buttons()
+
+    def _pick_changed(self, _):
+        self.cur = None                     # 換選設備 → 下次偵測重新讀取
+        self._update_buttons()
+        QTimer.singleShot(0, self._poll)
+
+    # ── 開啟網路 ADB ──
+    def enable(self):
+        try:
+            targets = core.parse_targets(self._ip_text())
+        except ValueError:
+            targets = []
+        if len(targets) != 1 or not self.cur:
+            return
+        ip, port = targets[0]
+        serial, adb = self.cur, self.win.adb()
+        self.working = True
+        self._update_buttons()
+        self._mark(self.status, self.detail, "idle", f"正在開啟網路 ADB 並連線 {ip}:{port}…",
+                   "大約需要 5～20 秒，請不要拔掉 USB 線。")
+
+        def work():
+            try:
+                st, persistent = core.usb_enable_net_adb(adb, serial, ip, port)
+                info = core.device_info(adb, f"{ip}:{port}") if st == "device" else {}
+                return st, persistent, info, ""
+            except Exception as e:
+                return "error", False, {}, str(e)[:160]
+
+        def done(res):
+            self.working = False
+            if not self.isVisible():
+                return
+            st, persistent, info, err = res
+            if st == "device":
+                info["state"] = "device"
+                self.win.upsert_device(ip, port, group=self.group.currentText().strip(),
+                                       name=self.name.text().strip(), info=info)
+                self.win.save()
+                self.win.refresh_table()
+                self.win._log(f"已用 USB 開啟網路 ADB 並加入 {self.name.text().strip() or ip}"
+                              f"（{info.get('model', '')}）", "ok")
+                self.finished_usb.add(serial)
+                keep = ("重開機後仍會保持開啟。" if persistent else
+                        "注意：這台沒有 root，面板重開機後網路 ADB 會關掉，需要再接一次 USB，"
+                        "或在面板的開發人員選項找「網路 ADB／無線偵錯」開關打開。")
+                self._mark(self.status, self.detail, "ok", f"完成：{ip} 已加入清單，可以拔掉 USB 線",
+                           keep + " 要繼續設定下一台，直接換接下一台面板。")
+                self.name.clear()
+                self._mark(self.usb_status, self.usb_detail, "ok", "這台已經完成",
+                           "可以拔掉 USB 線，接下一台面板，這裡會自動偵測。")
+            elif st == "unauthorized":
+                self._mark(self.status, self.detail, "warn", "請到面板上按「允許」",
+                           "網路連線需要再允許一次。按完後再按一次「開啟並加入清單」。")
+            elif st == "error":
+                self._mark(self.status, self.detail, "bad", "開啟網路 ADB 失敗", err)
+            else:
+                self._mark(self.status, self.detail, "bad", f"網路 ADB 已開，但這台電腦連不到 {ip}:{port}",
+                           "確認 IP 正確、面板和這台電腦在同一個網段，且中間沒有防火牆擋住 5555。"
+                           "修正 IP 後可以再按一次。")
+            self.cur = None if st == "device" else self.cur
+            self._update_buttons()
+
+        self.win.run_bg(work, done, quiet=True)
 
     def done(self, r):
         self.timer.stop()
@@ -815,6 +1072,7 @@ class MainWindow(QMainWindow):
         add_b = btn("新增", tip="加入新面板")
         add_menu = QMenu(add_b)
         add_menu.addAction("加入一台新面板（逐步引導）…", self.add_wizard)
+        add_menu.addAction("用 USB 線開啟網路 ADB（面板還沒開網路 ADB）…", self.usb_wizard)
         add_menu.addAction("輸入 IP 或範圍…", self.add_device)
         add_b.setMenu(add_menu)
         self.dev_btns = [btn("掃描網段", self.scan, "primary"), add_b,
@@ -862,7 +1120,9 @@ class MainWindow(QMainWindow):
         self.fix_lbl = QLabel("")
         self.fix_lbl.setWordWrap(True)
         self.fix_btn = btn("怎麼處理？", lambda: self.show_guide(self._fix_anchor))
+        self.fix_usb = btn("用 USB 線開啟", self.usb_wizard, tip="面板找不到網路 ADB 開關時，用 USB 線讓工具幫你開")
         fb.addWidget(self.fix_lbl, 1)
+        fb.addWidget(self.fix_usb)
         fb.addWidget(self.fix_btn)
         self.fix_bar.hide()
         self._fix_anchor = "faq"
@@ -1135,6 +1395,7 @@ class MainWindow(QMainWindow):
             st = max(cnt, key=cnt.get)
             anchor = guide.STATE_HELP[st][0]
         self._fix_anchor = anchor
+        self.fix_usb.setVisible(any(st in ("noadb", "offline") for _, st in probs))
         self.fix_bar.show()
 
     def _sel_changed(self):
@@ -1254,6 +1515,10 @@ class MainWindow(QMainWindow):
 
     def add_wizard(self):
         AddPanelWizard(self).exec()
+
+    def usb_wizard(self):
+        UsbSetupWizard(self).exec()
+        self.refresh_table()
 
     def add_device(self):
         dlg = DeviceDialog(self, self.groups())
