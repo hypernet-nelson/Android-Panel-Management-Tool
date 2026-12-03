@@ -64,6 +64,7 @@ if errorlevel 1 (
     pause & exit /b 1
 )
 
+copy /y THIRD_PARTY_NOTICES.md dist\AndroidPanelManagement\ >nul
 echo [ZIP] 壓縮...
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\AndroidPanelManagement' -DestinationPath 'release\AndroidPanelManagement.zip' -Force"
 python tools\make_version_json.py

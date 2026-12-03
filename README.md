@@ -81,4 +81,5 @@
 
 ## 📄 授權與第三方元件
 
-內建 scrcpy-server 3.3.4（Apache 2.0）與 Android SDK Platform-Tools 的 adb。
+內建 Android SDK Platform-Tools 的 adb（Apache 2.0）、MinGW-w64 winpthreads 與 scrcpy-server 3.3.4（Apache 2.0）。
+各元件的版本、來源與授權全文見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
