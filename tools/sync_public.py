@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE = ["config.json", "kanban", "legacy"]           # 不公開：設備清單、工作看板、舊版設定
 # 推送前檢查清單放在不公開的 kanban/ 裡（清單本身就含敏感字串，不能寫在這個公開檔案）
 LEAK_FILE = ROOT / "kanban" / "public_leak_patterns.txt"
+# 其他只留本機、不公開的路徑，一行一個（清單本身也不公開）
+EXTRA_EXCLUDE_FILE = ROOT / "kanban" / "public_exclude.txt"
 
 
 def git(*args, env=None, check=True):
@@ -36,7 +38,9 @@ def main():
     env = dict(os.environ, GIT_INDEX_FILE=idx)
     try:
         git("read-tree", "HEAD", env=env)
-        git("rm", "-r", "--cached", "--quiet", "--ignore-unmatch", *EXCLUDE, env=env)
+        extra = [l.strip() for l in EXTRA_EXCLUDE_FILE.read_text(encoding="utf-8").splitlines()
+                 if l.strip() and not l.lstrip().startswith("#")] if EXTRA_EXCLUDE_FILE.is_file() else []
+        git("rm", "-r", "--cached", "--quiet", "--ignore-unmatch", *EXCLUDE, *extra, env=env)
         tree = git("write-tree", env=env)
     finally:
         if os.path.exists(idx):
