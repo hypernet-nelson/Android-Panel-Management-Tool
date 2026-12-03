@@ -3,6 +3,10 @@
 新版本加在最上面；APP_VER（panel_app.py）要和第一筆一致。"""
 
 CHANGES = [
+    ("14.6", "2026-12-03", [
+        "隨附第三方元件的授權聲明：adb（Android SDK Platform-Tools 36.0.0）、winpthreads 與 scrcpy-server，授權檔放在程式資料夾裡",
+        "下載的壓縮檔內新增 THIRD_PARTY_NOTICES.md，列出各元件的版本、來源與授權",
+    ]),
     ("14.5", "2026-12-01", [
         "新增「用 USB 線開啟網路 ADB」精靈：面板只要打開 USB 偵錯、接上 USB 線，工具自動讀出 IP、開啟網路 ADB 並加入清單，可連續處理多台",
         "支援 ASUS Tinker Board 2 等找不到網路 ADB 開關的面板；有 root 時設成重開機後仍保持開啟",

@@ -38,7 +38,7 @@ from panel_web import WebServer
 from ui_theme import THEMES, qss
 
 APP_NAME = "Android Panel Management"
-APP_VER = "14.5"
+APP_VER = "14.6"
 
 # ── 跨執行緒 ────────────────────────────────────────────────
 

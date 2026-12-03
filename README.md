@@ -1,6 +1,6 @@
 # Android Panel Management
 
-[![Version](https://img.shields.io/badge/version-14.5-blue)](https://github.com/hypernet-nelson/android-panel-management/releases)
+[![Version](https://img.shields.io/badge/version-14.6-blue)](https://github.com/hypernet-nelson/android-panel-management/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)](#-下載)
 [![Python](https://img.shields.io/badge/python-3-3776AB?logo=python&logoColor=white)](#-給開發者)
 
